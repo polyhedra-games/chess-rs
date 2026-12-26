@@ -1,19 +1,36 @@
-use chess::{Board, MoveGen};
 use macroquad::prelude::*;
+mod constants;
+mod helpers;
+mod structures;
 
-#[macroquad::main("Chess-rs")]
+use constants::*;
+use helpers::window_conf;
+use structures::{Game, UI};
+
+#[macroquad::main(window_conf)]
 async fn main() {
-    let legal_moves = MoveGen::new_legal(&Board::default()).count();
+    let mut game = Game::new();
+    let ui = UI::new();
+    let ui_font = load_ttf_font_from_bytes(include_bytes!("../assets/JBMono.ttf"))
+        .expect("failed to load the bundled JB Mono font");
+    let board_texture = Texture2D::from_file_with_format(
+        include_bytes!("../assets/chess_boards.png"),
+        Some(ImageFormat::Png),
+    );
+    board_texture.set_filter(FilterMode::Nearest);
+    let piece_texture = Texture2D::from_file_with_format(
+        include_bytes!("../assets/chess_pieces.png"),
+        Some(ImageFormat::Png),
+    );
+    piece_texture.set_filter(FilterMode::Nearest);
+
     loop {
-        clear_background(Color::from_hex(0x282828));
-        draw_text("CHESS-RS", 32.0, 64.0, 32.0, Color::from_hex(0xf2e5bc));
-        draw_text(
-            &format!("Starting position: {legal_moves} legal moves"),
-            32.0,
-            96.0,
-            18.0,
-            Color::from_hex(0x689d6a),
-        );
+        clear_background(COLOR_BG);
+
+        game.show(&board_texture, &piece_texture);
+        game.mouse_handling();
+        ui.show_game_ui(&mut game, &ui_font, &piece_texture);
+
         next_frame().await;
     }
 }
