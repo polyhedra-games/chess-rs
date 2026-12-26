@@ -6,14 +6,14 @@ use macroquad::prelude::*;
 
 impl UI {
     pub fn new() -> Self {
-        Self
+        Self { history_scroll: 0 }
     }
 
-    pub fn show_game_ui(&self, game: &mut Game, ui_font: &Font, piece_texture: &Texture2D) {
+    pub fn show_game_ui(&mut self, game: &mut Game, ui_font: &Font, piece_texture: &Texture2D) {
         draw_text_with_font("CHESS-RS", 704.0, 67.0, 24, COLOR_WT, ui_font);
         draw_line(704.0, 88.0, 928.0, 88.0, 1.0, COLOR_FG);
         self.draw_status(game, ui_font, piece_texture);
-        self.draw_last_move(game, ui_font);
+        self.draw_move_history(game, ui_font);
 
         if self.button(
             Rect::new(704.0, 526.0, 224.0, 50.0),
@@ -22,6 +22,7 @@ impl UI {
             true,
         ) {
             game.reset();
+            self.history_scroll = 0;
         }
         if self.button(
             Rect::new(704.0, 590.0, 224.0, 50.0),
@@ -77,36 +78,63 @@ impl UI {
         );
     }
 
-    fn draw_last_move(&self, game: &Game, font: &Font) {
-        draw_text_with_font("LAST MOVE", 704.0, 294.0, 12, COLOR_WT, font);
+    fn draw_move_history(&mut self, game: &Game, font: &Font) {
+        const FIRST_ROW_Y: f32 = 320.0;
+        const ROW_HEIGHT: f32 = 22.0;
+        const VISIBLE_ROWS: usize = 8;
+        const TRACK_HEIGHT: f32 = ROW_HEIGHT * VISIBLE_ROWS as f32;
+        let moves = game.move_history();
+        let row_count = moves.len().div_ceil(2);
+        let max_scroll = row_count.saturating_sub(VISIBLE_ROWS);
+        let list_rect = Rect::new(704.0, FIRST_ROW_Y, 224.0, TRACK_HEIGHT);
+        let (mx, my) = mouse_position();
+        let (_, wheel_y) = mouse_wheel();
+        if list_rect.contains(vec2(mx, my)) && wheel_y != 0.0 {
+            let steps = wheel_y.abs().ceil() as usize;
+            if wheel_y > 0.0 {
+                self.history_scroll = self.history_scroll.saturating_add(steps).min(max_scroll);
+            } else {
+                self.history_scroll = self.history_scroll.saturating_sub(steps);
+            }
+        }
+        self.history_scroll = self.history_scroll.min(max_scroll);
+
+        draw_text_with_font("MOVE HISTORY", 704.0, 294.0, 12, COLOR_WT, font);
         draw_line(704.0, 309.0, 928.0, 309.0, 1.0, COLOR_FG);
 
-        if let Some(last_move) = game.last_move() {
-            let source = last_move.get_source().to_string().to_uppercase();
-            let destination = last_move.get_dest().to_string().to_uppercase();
-            let source_rect = Rect::new(704.0, 330.0, 74.0, 48.0);
-            let destination_rect = Rect::new(842.0, 330.0, 86.0, 48.0);
-            draw_rounded_rect(
-                source_rect.x,
-                source_rect.y,
-                source_rect.w,
-                source_rect.h,
-                5.0,
-                COLOR_BK,
+        if moves.is_empty() {
+            draw_text_with_font(
+                "NO MOVES YET",
+                704.0,
+                FIRST_ROW_Y + 15.0,
+                12,
+                COLOR_HV,
+                font,
             );
-            draw_rounded_rect(
-                destination_rect.x,
-                destination_rect.y,
-                destination_rect.w,
-                destination_rect.h,
-                5.0,
-                COLOR_BK,
-            );
-            draw_centered_text(&source, source_rect, 18, COLOR_WT, font);
-            draw_centered_text(&destination, destination_rect, 18, COLOR_WT, font);
-            draw_centered_text("→", Rect::new(786.0, 330.0, 52.0, 48.0), 20, COLOR_MV, font);
         } else {
-            draw_text_with_font("NO MOVES YET", 704.0, 358.0, 12, COLOR_HV, font);
+            let first_row = row_count.saturating_sub(VISIBLE_ROWS + self.history_scroll);
+            for visible_index in 0..VISIBLE_ROWS {
+                let row = first_row + visible_index;
+                if row >= row_count {
+                    break;
+                }
+                let y = FIRST_ROW_Y + visible_index as f32 * ROW_HEIGHT + 15.0;
+                draw_text_with_font(&format!("{}.", row + 1), 704.0, y, 11, COLOR_FG, font);
+                draw_text_with_font(&moves[row * 2], 730.0, y, 12, COLOR_WT, font);
+                if let Some(black_move) = moves.get(row * 2 + 1) {
+                    draw_text_with_font(black_move, 830.0, y, 12, COLOR_WT, font);
+                }
+            }
+
+            if max_scroll > 0 {
+                let thumb_height =
+                    (TRACK_HEIGHT * VISIBLE_ROWS as f32 / row_count as f32).max(16.0);
+                let thumb_y = FIRST_ROW_Y
+                    + (TRACK_HEIGHT - thumb_height)
+                        * (1.0 - self.history_scroll as f32 / max_scroll as f32);
+                draw_rounded_rect(924.0, FIRST_ROW_Y, 3.0, TRACK_HEIGHT, 1.5, COLOR_BK);
+                draw_rounded_rect(924.0, thumb_y, 3.0, thumb_height, 1.5, COLOR_FG);
+            }
         }
     }
 

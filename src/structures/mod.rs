@@ -15,7 +15,10 @@ pub struct Game {
     selected: Option<Square>,
     hovering_over: Option<Square>,
     last_move: Option<ChessMove>,
+    san_moves: Vec<String>,
     history: Vec<(Board, Option<ChessMove>)>,
 }
 
-pub struct UI;
+pub struct UI {
+    history_scroll: usize,
+}

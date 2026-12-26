@@ -10,7 +10,7 @@ use structures::{Game, UI};
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut game = Game::new();
-    let ui = UI::new();
+    let mut ui = UI::new();
     let ui_font = load_ttf_font_from_bytes(include_bytes!("../assets/JBMono.ttf"))
         .expect("failed to load the bundled JB Mono font");
     let board_texture = Texture2D::from_file_with_format(

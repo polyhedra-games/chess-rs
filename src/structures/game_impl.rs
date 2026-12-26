@@ -12,6 +12,7 @@ impl Game {
             selected: None,
             hovering_over: None,
             last_move: None,
+            san_moves: Vec::new(),
             history: Vec::new(),
         };
         game.refresh_moves();
@@ -34,8 +35,8 @@ impl Game {
         self.board.checkers().popcnt() > 0
     }
 
-    pub fn last_move(&self) -> Option<ChessMove> {
-        self.last_move
+    pub fn move_history(&self) -> &[String] {
+        &self.san_moves
     }
 
     pub fn can_undo(&self) -> bool {
@@ -51,6 +52,7 @@ impl Game {
         self.selected = None;
         self.hovering_over = None;
         self.last_move = None;
+        self.san_moves.clear();
         self.history.clear();
         self.refresh_moves();
     }
@@ -59,6 +61,7 @@ impl Game {
         if let Some((board, last_move)) = self.history.pop() {
             self.board = board;
             self.last_move = last_move;
+            self.san_moves.pop();
             self.selected = None;
             self.refresh_moves();
         }
@@ -100,9 +103,11 @@ impl Game {
             .find(|mv| mv.get_promotion() == Some(Piece::Queen))
             .unwrap_or(matching[0]);
 
+        let notation = move_notation(&self.board, &self.legal_moves, chess_move);
         self.history.push((self.board, self.last_move));
         self.board = self.board.make_move_new(chess_move);
         self.last_move = Some(chess_move);
+        self.san_moves.push(notation);
         self.selected = None;
         self.refresh_moves();
     }
@@ -218,6 +223,109 @@ fn square_at((mx, my): (f32, f32)) -> Option<Square> {
     ))
 }
 
+fn move_notation(board: &Board, legal_moves: &[ChessMove], chess_move: ChessMove) -> String {
+    let source = chess_move.get_source();
+    let destination = chess_move.get_dest();
+    let piece = board
+        .piece_on(source)
+        .expect("a legal chess move must start on a piece");
+
+    if piece == Piece::King
+        && source
+            .get_file()
+            .to_index()
+            .abs_diff(destination.get_file().to_index())
+            == 2
+    {
+        let mut notation = if destination.get_file().to_index() > source.get_file().to_index() {
+            "O-O".to_string()
+        } else {
+            "O-O-O".to_string()
+        };
+        append_check_suffix(&mut notation, board.make_move_new(chess_move));
+        return notation;
+    }
+
+    let mut notation = String::new();
+    if piece != Piece::Pawn {
+        notation.push(match piece {
+            Piece::King => 'K',
+            Piece::Queen => 'Q',
+            Piece::Rook => 'R',
+            Piece::Bishop => 'B',
+            Piece::Knight => 'N',
+            Piece::Pawn => unreachable!(),
+        });
+
+        let alternatives: Vec<Square> = legal_moves
+            .iter()
+            .filter(|candidate| {
+                candidate.get_source() != source
+                    && candidate.get_dest() == destination
+                    && board.piece_on(candidate.get_source()) == Some(piece)
+            })
+            .map(|candidate| candidate.get_source())
+            .collect();
+
+        if !alternatives.is_empty() {
+            let shares_file = alternatives
+                .iter()
+                .any(|square| square.get_file() == source.get_file());
+            let shares_rank = alternatives
+                .iter()
+                .any(|square| square.get_rank() == source.get_rank());
+            if !shares_file {
+                notation.push(file_character(source));
+            } else if !shares_rank {
+                notation.push(rank_character(source));
+            } else {
+                notation.push(file_character(source));
+                notation.push(rank_character(source));
+            }
+        }
+    }
+
+    let is_capture = board.piece_on(destination).is_some()
+        || (piece == Piece::Pawn && source.get_file() != destination.get_file());
+    if piece == Piece::Pawn && is_capture {
+        notation.push(file_character(source));
+    }
+    if is_capture {
+        notation.push('x');
+    }
+    notation.push_str(&destination.to_string());
+
+    if let Some(promotion) = chess_move.get_promotion() {
+        notation.push('=');
+        notation.push(match promotion {
+            Piece::Queen => 'Q',
+            Piece::Rook => 'R',
+            Piece::Bishop => 'B',
+            Piece::Knight => 'N',
+            Piece::King | Piece::Pawn => unreachable!(),
+        });
+    }
+
+    append_check_suffix(&mut notation, board.make_move_new(chess_move));
+    notation
+}
+
+fn file_character(square: Square) -> char {
+    (b'a' + square.get_file().to_index() as u8) as char
+}
+
+fn rank_character(square: Square) -> char {
+    (b'1' + square.get_rank().to_index() as u8) as char
+}
+
+fn append_check_suffix(notation: &mut String, resulting_board: Board) {
+    if resulting_board.status() == BoardStatus::Checkmate {
+        notation.push('#');
+    } else if resulting_board.checkers().popcnt() > 0 {
+        notation.push('+');
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,5 +364,68 @@ mod tests {
         assert_eq!(game.board.piece_on(Square::E2), Some(Piece::Pawn));
         assert_eq!(game.side_to_move(), Color::White);
         assert!(!game.can_undo());
+    }
+
+    #[test]
+    fn move_history_uses_san_and_tracks_undo_and_reset() {
+        let mut game = Game::new();
+        for (from, to) in [
+            (Square::E2, Square::E4),
+            (Square::E7, Square::E5),
+            (Square::G1, Square::F3),
+            (Square::B8, Square::C6),
+            (Square::F1, Square::B5),
+        ] {
+            game.select(from);
+            game.play_to(to);
+        }
+
+        assert_eq!(game.move_history(), ["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+        game.undo();
+        assert_eq!(game.move_history(), ["e4", "e5", "Nf3", "Nc6"]);
+        game.reset();
+        assert!(game.move_history().is_empty());
+    }
+
+    #[test]
+    fn move_history_marks_captures_castling_and_mate() {
+        let mut game = Game::new();
+        for (from, to) in [
+            (Square::E2, Square::E4),
+            (Square::D7, Square::D5),
+            (Square::E4, Square::D5),
+            (Square::D8, Square::D5),
+        ] {
+            game.select(from);
+            game.play_to(to);
+        }
+        assert_eq!(game.move_history(), ["e4", "d5", "exd5", "Qxd5"]);
+
+        game.reset();
+        for (from, to) in [
+            (Square::F2, Square::F3),
+            (Square::E7, Square::E5),
+            (Square::G2, Square::G4),
+            (Square::D8, Square::H4),
+        ] {
+            game.select(from);
+            game.play_to(to);
+        }
+        assert_eq!(game.move_history(), ["f3", "e5", "g4", "Qh4#"]);
+
+        game.reset();
+        for (from, to) in [
+            (Square::E2, Square::E4),
+            (Square::E7, Square::E5),
+            (Square::G1, Square::F3),
+            (Square::B8, Square::C6),
+            (Square::F1, Square::C4),
+            (Square::G8, Square::F6),
+            (Square::E1, Square::G1),
+        ] {
+            game.select(from);
+            game.play_to(to);
+        }
+        assert_eq!(game.move_history().last().map(String::as_str), Some("O-O"));
     }
 }
