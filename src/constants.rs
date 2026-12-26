@@ -1,8 +1,8 @@
 use macroquad::prelude::Color;
 
-pub const CELL_SIZE: f32 = 80.0;
-pub const BOARD_X: f32 = 20.0;
-pub const BOARD_Y: f32 = 20.0;
+pub const CELL_SIZE: f32 = 100.0;
+pub const BOARD_X: f32 = 25.0;
+pub const BOARD_Y: f32 = (WINDOW_HEIGHT as f32 - BOARD_SIZE) / 2.0;
 pub const BOARD_SIZE: f32 = CELL_SIZE * 8.0;
 pub const BOARD_IMAGE_WIDTH: f32 = BOARD_SIZE;
 pub const BOARD_IMAGE_HEIGHT: f32 = BOARD_SIZE;

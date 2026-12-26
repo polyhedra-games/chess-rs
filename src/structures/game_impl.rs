@@ -394,6 +394,7 @@ mod tests {
             Some(Square::H1)
         );
         assert_eq!(square_at((BOARD_X, BOARD_Y)), None);
+        assert!((BOARD_Y + BOARD_IMAGE_HEIGHT / 2.0 - WINDOW_HEIGHT as f32 / 2.0).abs() < 0.01);
     }
 
     #[test]

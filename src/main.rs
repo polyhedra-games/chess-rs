@@ -11,8 +11,10 @@ use structures::{Game, UI};
 async fn main() {
     let mut game = Game::new();
     let mut ui = UI::new();
-    let ui_font = load_ttf_font_from_bytes(include_bytes!("../assets/JBMono.ttf"))
+    set_default_filter_mode(FilterMode::Nearest);
+    let mut ui_font = load_ttf_font_from_bytes(include_bytes!("../assets/JBMono.ttf"))
         .expect("failed to load the bundled JB Mono font");
+    ui_font.set_filter(FilterMode::Linear);
     let board_texture = Texture2D::from_file_with_format(
         include_bytes!("../assets/chess_boards.png"),
         Some(ImageFormat::Png),
