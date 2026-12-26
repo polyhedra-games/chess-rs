@@ -11,6 +11,7 @@ impl Game {
             legal_moves: Vec::new(),
             selected: None,
             hovering_over: None,
+            drag_source: None,
             last_move: None,
             san_moves: Vec::new(),
             history: Vec::new(),
@@ -51,6 +52,7 @@ impl Game {
         self.board = Board::default();
         self.selected = None;
         self.hovering_over = None;
+        self.drag_source = None;
         self.last_move = None;
         self.san_moves.clear();
         self.history.clear();
@@ -63,6 +65,7 @@ impl Game {
             self.last_move = last_move;
             self.san_moves.pop();
             self.selected = None;
+            self.drag_source = None;
             self.refresh_moves();
         }
     }
@@ -115,11 +118,39 @@ impl Game {
     pub fn mouse_handling(&mut self) {
         self.hovering_over = square_at(mouse_position());
 
-        if self.state() == State::Playing && is_mouse_button_pressed(MouseButton::Left) {
-            if let Some(square) = self.hovering_over {
-                self.play_to(square);
-            } else {
-                self.selected = None;
+        if self.state() != State::Playing {
+            self.drag_source = None;
+            return;
+        }
+
+        if is_mouse_button_pressed(MouseButton::Left) {
+            match self.hovering_over {
+                Some(square) if self.board.color_on(square) == Some(self.board.side_to_move()) => {
+                    self.select(square);
+                    self.drag_source = Some(square);
+                }
+                Some(square) if self.selected.is_some() => {
+                    self.play_to(square);
+                    self.drag_source = None;
+                }
+                Some(square) => self.select(square),
+                None => {
+                    self.selected = None;
+                    self.drag_source = None;
+                }
+            }
+        }
+
+        if is_mouse_button_released(MouseButton::Left) {
+            if let Some(source) = self.drag_source.take() {
+                if self.hovering_over != Some(source) {
+                    if let Some(destination) = self.hovering_over {
+                        self.selected = Some(source);
+                        self.play_to(destination);
+                    } else {
+                        self.selected = None;
+                    }
+                }
             }
         }
     }
@@ -177,13 +208,31 @@ impl Game {
                     );
                 }
 
-                if let Some(piece) = self.board.piece_on(square) {
+                if let Some(piece) = self.board.piece_on(square)
+                    && self.drag_source != Some(square)
+                {
                     draw_piece_sprite(
                         piece_texture,
                         piece,
                         self.board.color_on(square).unwrap(),
                         x + (BOARD_CELL_SIZE - PIECE_DISPLAY_SIZE) / 2.0,
                         y + (BOARD_CELL_SIZE - PIECE_DISPLAY_SIZE) / 2.0,
+                        PIECE_DISPLAY_SIZE,
+                    );
+                }
+            }
+        }
+
+        if let Some(source) = self.drag_source {
+            if is_mouse_button_down(MouseButton::Left) {
+                if let Some(piece) = self.board.piece_on(source) {
+                    let (mouse_x, mouse_y) = mouse_position();
+                    draw_piece_sprite(
+                        piece_texture,
+                        piece,
+                        self.board.color_on(source).unwrap(),
+                        mouse_x - PIECE_DISPLAY_SIZE / 2.0,
+                        mouse_y - PIECE_DISPLAY_SIZE / 2.0,
                         PIECE_DISPLAY_SIZE,
                     );
                 }

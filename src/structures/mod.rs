@@ -14,6 +14,7 @@ pub struct Game {
     legal_moves: Vec<ChessMove>,
     selected: Option<Square>,
     hovering_over: Option<Square>,
+    drag_source: Option<Square>,
     last_move: Option<ChessMove>,
     san_moves: Vec<String>,
     history: Vec<(Board, Option<ChessMove>)>,
