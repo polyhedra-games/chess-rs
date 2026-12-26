@@ -27,11 +27,15 @@ async fn main() {
     piece_texture.set_filter(FilterMode::Nearest);
 
     loop {
-        clear_background(COLOR_BG);
-
-        game.show(&board_texture, &piece_texture);
-        game.mouse_handling();
-        ui.show_game_ui(&mut game, &ui_font, &piece_texture);
+        if ui.is_in_menu() {
+            clear_background(COLOR_FG);
+            ui.show_menu(&mut game, &ui_font, &piece_texture);
+        } else {
+            clear_background(COLOR_BG);
+            game.show(&board_texture, &piece_texture);
+            game.mouse_handling();
+            ui.show_game_ui(&mut game, &ui_font, &piece_texture);
+        }
 
         next_frame().await;
     }

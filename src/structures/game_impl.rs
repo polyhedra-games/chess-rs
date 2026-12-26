@@ -1,6 +1,6 @@
 use crate::constants::*;
 use crate::helpers::draw_piece_sprite;
-use crate::structures::{Game, State};
+use crate::structures::{Difficulty, Game, GameMode, State};
 use chess::{Board, BoardStatus, ChessMove, Color, File, MoveGen, Piece, Rank, Square};
 use macroquad::prelude::*;
 use pleco::bots::IterativeSearcher;
@@ -8,12 +8,13 @@ use pleco::tools::Searcher;
 use std::str::FromStr;
 use std::sync::mpsc::{self, TryRecvError};
 
-const ENGINE_SEARCH_DEPTH: u16 = 5;
-
 impl Game {
     pub fn new() -> Self {
         let mut game = Self {
             board: Board::default(),
+            mode: GameMode::Pvp,
+            player_color: Color::White,
+            difficulty: Difficulty::Hard,
             legal_moves: Vec::new(),
             selected: None,
             hovering_over: None,
@@ -64,6 +65,21 @@ impl Game {
         self.engine_error.as_deref()
     }
 
+    pub fn mode(&self) -> GameMode {
+        self.mode
+    }
+
+    pub fn is_engine_turn(&self) -> bool {
+        self.mode == GameMode::Pve && self.board.side_to_move() != self.player_color
+    }
+
+    pub fn start_new_game(&mut self, mode: GameMode, player_color: Color, difficulty: Difficulty) {
+        self.mode = mode;
+        self.player_color = player_color;
+        self.difficulty = difficulty;
+        self.reset();
+    }
+
     pub fn reset(&mut self) {
         self.board = Board::default();
         self.selected = None;
@@ -80,10 +96,14 @@ impl Game {
     pub fn undo(&mut self) {
         self.engine_search = None;
         self.engine_error = None;
-        let move_count = if self.board.side_to_move() == Color::White && self.history.len() >= 2 {
-            2
-        } else {
-            1
+        let move_count = match self.mode {
+            GameMode::Pvp => 1,
+            GameMode::Pve
+                if self.board.side_to_move() == self.player_color && self.history.len() >= 2 =>
+            {
+                2
+            }
+            GameMode::Pve => 1,
         };
         for _ in 0..move_count {
             self.undo_last_move();
@@ -160,7 +180,7 @@ impl Game {
             return;
         }
 
-        if self.board.side_to_move() == Color::Black {
+        if self.is_engine_turn() {
             self.selected = None;
             self.drag_source = None;
             if self.engine_search.is_none() && self.engine_error.is_none() {
@@ -203,9 +223,10 @@ impl Game {
 
     fn start_engine_search(&mut self) {
         let fen = self.board.to_string();
+        let difficulty = self.difficulty;
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let result = find_engine_move(&fen, ENGINE_SEARCH_DEPTH);
+            let result = find_engine_move(&fen, difficulty);
             let _ = sender.send(result);
         });
         self.engine_search = Some(receiver);
@@ -224,7 +245,7 @@ impl Game {
         };
         self.engine_search = None;
 
-        if self.state() != State::Playing || self.board.side_to_move() != Color::Black {
+        if self.state() != State::Playing || !self.is_engine_turn() {
             return;
         }
         match result {
@@ -347,10 +368,10 @@ impl Game {
     }
 }
 
-fn find_engine_move(fen: &str, depth: u16) -> Result<ChessMove, String> {
+fn find_engine_move(fen: &str, difficulty: Difficulty) -> Result<ChessMove, String> {
     let board = pleco::Board::from_fen(fen)
         .map_err(|error| format!("Could not convert position for Pleco: {error:?}"))?;
-    let best_move = IterativeSearcher::best_move(board, depth);
+    let best_move = IterativeSearcher::best_move(board, difficulty.search_depth());
     ChessMove::from_str(&best_move.stringify())
         .map_err(|error| format!("Pleco returned an invalid move: {error}"))
 }
@@ -477,18 +498,39 @@ mod tests {
     #[test]
     fn pleco_finds_a_legal_reply_and_undo_restores_the_human_turn() {
         let mut game = Game::new();
+        game.start_new_game(GameMode::Pve, Color::White, Difficulty::Max);
         game.select(Square::E2);
         game.play_to(Square::E4);
 
-        let engine_move = find_engine_move(&game.board.to_string(), ENGINE_SEARCH_DEPTH).unwrap();
-        assert!(game.legal_moves.contains(&engine_move));
-        game.apply_move(engine_move);
+        game.start_engine_search();
+        while game.engine_search.is_some() {
+            game.poll_engine_search();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        game.poll_engine_search();
 
+        assert_eq!(game.engine_error, None);
         game.undo();
 
         assert_eq!(game.side_to_move(), Color::White);
         assert!(game.move_history().is_empty());
         assert_eq!(game.board.piece_on(Square::E2), Some(Piece::Pawn));
+    }
+
+    #[test]
+    fn pve_settings_choose_the_engine_color_and_search_level() {
+        let mut game = Game::new();
+        game.start_new_game(GameMode::Pve, Color::Black, Difficulty::Hard);
+
+        assert!(game.is_engine_turn());
+        assert_eq!(game.difficulty, Difficulty::Hard);
+        assert_eq!(Difficulty::VeryEasy.search_depth(), 2);
+        assert_eq!(Difficulty::Hard.search_depth(), 4);
+        assert_eq!(Difficulty::Max.search_depth(), 6);
+
+        game.start_new_game(GameMode::Pve, Color::White, Difficulty::VeryEasy);
+        assert!(!game.is_engine_turn());
+        assert_eq!(game.difficulty, Difficulty::VeryEasy);
     }
 
     #[test]

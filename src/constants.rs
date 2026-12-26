@@ -17,8 +17,8 @@ pub const WINDOW_WIDTH: i32 = (12.0 * CELL_SIZE) as i32;
 pub const WINDOW_HEIGHT: i32 = (8.85 * CELL_SIZE) as i32;
 
 pub const COLOR_BG: Color = Color::from_hex(0x282828);
-pub const COLOR_FG: Color = Color::from_hex(0x689d6a);
-pub const COLOR_HV: Color = Color::from_hex(0x427b58);
+pub const COLOR_FG: Color = Color::from_hex(0xb08968);
+pub const COLOR_HV: Color = Color::from_hex(0x8d6e52);
 pub const COLOR_BK: Color = Color::from_hex(0x1d2021);
 pub const COLOR_WT: Color = Color::from_hex(0xf2e5bc);
-pub const COLOR_MV: Color = Color::from_hex(0x8ec07c);
+pub const COLOR_MV: Color = Color::from_hex(0xd6b38b);

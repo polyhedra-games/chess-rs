@@ -10,6 +10,18 @@ pub fn draw_piece_sprite(
     y: f32,
     size: f32,
 ) {
+    draw_piece_sprite_tinted(texture, piece, color, x, y, size, WHITE);
+}
+
+pub fn draw_piece_sprite_tinted(
+    texture: &Texture2D,
+    piece: Piece,
+    color: ChessColor,
+    x: f32,
+    y: f32,
+    size: f32,
+    tint: Color,
+) {
     let column = match piece {
         Piece::King => 0,
         Piece::Queen => 1,
@@ -27,7 +39,7 @@ pub fn draw_piece_sprite(
         texture,
         x,
         y,
-        WHITE,
+        tint,
         DrawTextureParams {
             dest_size: Some(vec2(size, size)),
             source: Some(Rect::new(
