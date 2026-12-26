@@ -1,12 +1,8 @@
 use crate::constants::*;
 use crate::helpers::draw_piece_sprite;
-use crate::structures::{Difficulty, Game, GameMode, State};
+use crate::structures::{Difficulty, Engine, Game, GameMode, State};
 use chess::{Board, BoardStatus, ChessMove, Color, File, MoveGen, Piece, Rank, Square};
 use macroquad::prelude::*;
-use pleco::bots::IterativeSearcher;
-use pleco::tools::Searcher;
-use std::str::FromStr;
-use std::sync::mpsc::{self, TryRecvError};
 
 impl Game {
     pub fn new() -> Self {
@@ -14,7 +10,7 @@ impl Game {
             board: Board::default(),
             mode: GameMode::Pvp,
             player_color: Color::White,
-            difficulty: Difficulty::Hard,
+            engine: Engine::new(Difficulty::Hard),
             legal_moves: Vec::new(),
             selected: None,
             hovering_over: None,
@@ -22,8 +18,6 @@ impl Game {
             last_move: None,
             san_moves: Vec::new(),
             history: Vec::new(),
-            engine_search: None,
-            engine_error: None,
         };
         game.refresh_moves();
         game
@@ -58,11 +52,11 @@ impl Game {
     }
 
     pub fn is_engine_thinking(&self) -> bool {
-        self.engine_search.is_some()
+        self.engine.is_thinking()
     }
 
     pub fn engine_error(&self) -> Option<&str> {
-        self.engine_error.as_deref()
+        self.engine.error()
     }
 
     pub fn mode(&self) -> GameMode {
@@ -76,7 +70,7 @@ impl Game {
     pub fn start_new_game(&mut self, mode: GameMode, player_color: Color, difficulty: Difficulty) {
         self.mode = mode;
         self.player_color = player_color;
-        self.difficulty = difficulty;
+        self.engine.set_difficulty(difficulty);
         self.reset();
     }
 
@@ -88,14 +82,14 @@ impl Game {
         self.last_move = None;
         self.san_moves.clear();
         self.history.clear();
-        self.engine_search = None;
-        self.engine_error = None;
+        self.engine.cancel();
+        self.engine.clear_error();
         self.refresh_moves();
     }
 
     pub fn undo(&mut self) {
-        self.engine_search = None;
-        self.engine_error = None;
+        self.engine.cancel();
+        self.engine.clear_error();
         let move_count = match self.mode {
             GameMode::Pvp => 1,
             GameMode::Pve
@@ -183,7 +177,7 @@ impl Game {
         if self.is_engine_turn() {
             self.selected = None;
             self.drag_source = None;
-            if self.engine_search.is_none() && self.engine_error.is_none() {
+            if !self.engine.is_thinking() && self.engine.error().is_none() {
                 self.start_engine_search();
             }
             return;
@@ -222,43 +216,28 @@ impl Game {
     }
 
     fn start_engine_search(&mut self) {
-        let fen = self.board.to_string();
-        let difficulty = self.difficulty;
-        let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let result = find_engine_move(&fen, difficulty);
-            let _ = sender.send(result);
-        });
-        self.engine_search = Some(receiver);
+        self.engine.start_search(self.board);
     }
 
     fn poll_engine_search(&mut self) {
-        let Some(receiver) = self.engine_search.as_ref() else {
+        let Some(result) = self.engine.poll_search() else {
             return;
         };
-        let result = match receiver.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => {
-                Err("Pleco search stopped without returning a move.".to_string())
-            }
-        };
-        self.engine_search = None;
 
         if self.state() != State::Playing || !self.is_engine_turn() {
             return;
         }
         match result {
             Ok(chess_move) if self.legal_moves.contains(&chess_move) => {
-                self.engine_error = None;
+                self.engine.clear_error();
                 self.apply_move(chess_move);
             }
             Ok(chess_move) => {
-                self.engine_error = Some(format!("Pleco returned illegal move {chess_move}."));
+                self.engine
+                    .report_error(format!("Pleco returned illegal move {chess_move}."));
             }
             Err(error) => {
-                eprintln!("Pleco engine error: {error}");
-                self.engine_error = Some(error);
+                self.engine.report_error(error);
             }
         }
     }
@@ -366,14 +345,6 @@ impl Game {
             }
         }
     }
-}
-
-fn find_engine_move(fen: &str, difficulty: Difficulty) -> Result<ChessMove, String> {
-    let board = pleco::Board::from_fen(fen)
-        .map_err(|error| format!("Could not convert position for Pleco: {error:?}"))?;
-    let best_move = IterativeSearcher::best_move(board, difficulty.search_depth());
-    ChessMove::from_str(&best_move.stringify())
-        .map_err(|error| format!("Pleco returned an invalid move: {error}"))
 }
 
 fn square_at((mx, my): (f32, f32)) -> Option<Square> {
@@ -503,13 +474,13 @@ mod tests {
         game.play_to(Square::E4);
 
         game.start_engine_search();
-        while game.engine_search.is_some() {
+        while game.engine.is_thinking() {
             game.poll_engine_search();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         game.poll_engine_search();
 
-        assert_eq!(game.engine_error, None);
+        assert_eq!(game.engine_error(), None);
         game.undo();
 
         assert_eq!(game.side_to_move(), Color::White);
@@ -523,14 +494,12 @@ mod tests {
         game.start_new_game(GameMode::Pve, Color::Black, Difficulty::Hard);
 
         assert!(game.is_engine_turn());
-        assert_eq!(game.difficulty, Difficulty::Hard);
         assert_eq!(Difficulty::VeryEasy.search_depth(), 2);
         assert_eq!(Difficulty::Hard.search_depth(), 4);
         assert_eq!(Difficulty::Max.search_depth(), 6);
 
         game.start_new_game(GameMode::Pve, Color::White, Difficulty::VeryEasy);
         assert!(!game.is_engine_turn());
-        assert_eq!(game.difficulty, Difficulty::VeryEasy);
     }
 
     #[test]
