@@ -1,4 +1,5 @@
 use chess::{Board, ChessMove, Color, Square};
+use std::sync::mpsc::Receiver;
 mod game_impl;
 mod ui_impl;
 
@@ -18,6 +19,8 @@ pub struct Game {
     last_move: Option<ChessMove>,
     san_moves: Vec<String>,
     history: Vec<(Board, Option<ChessMove>)>,
+    engine_search: Option<Receiver<Result<ChessMove, String>>>,
+    engine_error: Option<String>,
 }
 
 pub struct UI {

@@ -3,6 +3,12 @@ use crate::helpers::draw_piece_sprite;
 use crate::structures::{Game, State};
 use chess::{Board, BoardStatus, ChessMove, Color, File, MoveGen, Piece, Rank, Square};
 use macroquad::prelude::*;
+use pleco::bots::IterativeSearcher;
+use pleco::tools::Searcher;
+use std::str::FromStr;
+use std::sync::mpsc::{self, TryRecvError};
+
+const ENGINE_SEARCH_DEPTH: u16 = 5;
 
 impl Game {
     pub fn new() -> Self {
@@ -15,6 +21,8 @@ impl Game {
             last_move: None,
             san_moves: Vec::new(),
             history: Vec::new(),
+            engine_search: None,
+            engine_error: None,
         };
         game.refresh_moves();
         game
@@ -48,6 +56,14 @@ impl Game {
         self.history.len() / 2 + 1
     }
 
+    pub fn is_engine_thinking(&self) -> bool {
+        self.engine_search.is_some()
+    }
+
+    pub fn engine_error(&self) -> Option<&str> {
+        self.engine_error.as_deref()
+    }
+
     pub fn reset(&mut self) {
         self.board = Board::default();
         self.selected = None;
@@ -56,10 +72,25 @@ impl Game {
         self.last_move = None;
         self.san_moves.clear();
         self.history.clear();
+        self.engine_search = None;
+        self.engine_error = None;
         self.refresh_moves();
     }
 
     pub fn undo(&mut self) {
+        self.engine_search = None;
+        self.engine_error = None;
+        let move_count = if self.board.side_to_move() == Color::White && self.history.len() >= 2 {
+            2
+        } else {
+            1
+        };
+        for _ in 0..move_count {
+            self.undo_last_move();
+        }
+    }
+
+    fn undo_last_move(&mut self) {
         if let Some((board, last_move)) = self.history.pop() {
             self.board = board;
             self.last_move = last_move;
@@ -106,6 +137,10 @@ impl Game {
             .find(|mv| mv.get_promotion() == Some(Piece::Queen))
             .unwrap_or(matching[0]);
 
+        self.apply_move(chess_move);
+    }
+
+    fn apply_move(&mut self, chess_move: ChessMove) {
         let notation = move_notation(&self.board, &self.legal_moves, chess_move);
         self.history.push((self.board, self.last_move));
         self.board = self.board.make_move_new(chess_move);
@@ -118,8 +153,19 @@ impl Game {
     pub fn mouse_handling(&mut self) {
         self.hovering_over = square_at(mouse_position());
 
+        self.poll_engine_search();
+
         if self.state() != State::Playing {
             self.drag_source = None;
+            return;
+        }
+
+        if self.board.side_to_move() == Color::Black {
+            self.selected = None;
+            self.drag_source = None;
+            if self.engine_search.is_none() && self.engine_error.is_none() {
+                self.start_engine_search();
+            }
             return;
         }
 
@@ -151,6 +197,47 @@ impl Game {
                         self.selected = None;
                     }
                 }
+            }
+        }
+    }
+
+    fn start_engine_search(&mut self) {
+        let fen = self.board.to_string();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = find_engine_move(&fen, ENGINE_SEARCH_DEPTH);
+            let _ = sender.send(result);
+        });
+        self.engine_search = Some(receiver);
+    }
+
+    fn poll_engine_search(&mut self) {
+        let Some(receiver) = self.engine_search.as_ref() else {
+            return;
+        };
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                Err("Pleco search stopped without returning a move.".to_string())
+            }
+        };
+        self.engine_search = None;
+
+        if self.state() != State::Playing || self.board.side_to_move() != Color::Black {
+            return;
+        }
+        match result {
+            Ok(chess_move) if self.legal_moves.contains(&chess_move) => {
+                self.engine_error = None;
+                self.apply_move(chess_move);
+            }
+            Ok(chess_move) => {
+                self.engine_error = Some(format!("Pleco returned illegal move {chess_move}."));
+            }
+            Err(error) => {
+                eprintln!("Pleco engine error: {error}");
+                self.engine_error = Some(error);
             }
         }
     }
@@ -258,6 +345,14 @@ impl Game {
             }
         }
     }
+}
+
+fn find_engine_move(fen: &str, depth: u16) -> Result<ChessMove, String> {
+    let board = pleco::Board::from_fen(fen)
+        .map_err(|error| format!("Could not convert position for Pleco: {error:?}"))?;
+    let best_move = IterativeSearcher::best_move(board, depth);
+    ChessMove::from_str(&best_move.stringify())
+        .map_err(|error| format!("Pleco returned an invalid move: {error}"))
 }
 
 fn square_at((mx, my): (f32, f32)) -> Option<Square> {
@@ -378,6 +473,23 @@ fn append_check_suffix(notation: &mut String, resulting_board: Board) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pleco_finds_a_legal_reply_and_undo_restores_the_human_turn() {
+        let mut game = Game::new();
+        game.select(Square::E2);
+        game.play_to(Square::E4);
+
+        let engine_move = find_engine_move(&game.board.to_string(), ENGINE_SEARCH_DEPTH).unwrap();
+        assert!(game.legal_moves.contains(&engine_move));
+        game.apply_move(engine_move);
+
+        game.undo();
+
+        assert_eq!(game.side_to_move(), Color::White);
+        assert!(game.move_history().is_empty());
+        assert_eq!(game.board.piece_on(Square::E2), Some(Piece::Pawn));
+    }
 
     #[test]
     fn board_clicks_map_to_the_asset_grid() {

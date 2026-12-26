@@ -44,10 +44,18 @@ impl UI {
                 } else {
                     "BLACK TO MOVE"
                 };
-                let subtitle = if game.in_check() {
+                let subtitle = if color == ChessColor::Black && game.engine_error().is_some() {
+                    "ENGINE ERROR"
+                } else if color == ChessColor::Black && game.is_engine_thinking() {
+                    "ENGINE THINKING"
+                } else if game.in_check() {
                     "IN CHECK"
                 } else {
-                    "YOUR TURN"
+                    if color == ChessColor::White {
+                        "YOUR TURN"
+                    } else {
+                        "ENGINE TURN"
+                    }
                 };
                 (color, title, subtitle)
             }
@@ -65,6 +73,10 @@ impl UI {
         draw_piece_sprite(piece_texture, Piece::King, color, 902.5, 106.25, 60.0);
         draw_text_with_font(title, 972.5, 125.0, 20, COLOR_WT, ui_font);
         draw_text_with_font(subtitle, 972.5, 155.0, 18, COLOR_BK, ui_font);
+        if let Some(error) = game.engine_error() {
+            let short_error: String = error.chars().take(34).collect();
+            draw_text_with_font(&short_error, 902.5, 180.0, 12, COLOR_HV, ui_font);
+        }
         draw_circle(898.75, 202.5, 3.75, COLOR_MV);
         draw_text_with_font(
             &format!("MOVE {:02}", game.move_count()),
