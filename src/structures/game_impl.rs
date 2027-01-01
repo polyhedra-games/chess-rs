@@ -67,6 +67,10 @@ impl Game {
         self.mode == GameMode::Pve && self.board.side_to_move() != self.player_color
     }
 
+    fn is_board_flipped(&self) -> bool {
+        self.mode == GameMode::Pve && self.player_color == Color::Black
+    }
+
     pub fn start_new_game(&mut self, mode: GameMode, player_color: Color, difficulty: Difficulty) {
         self.mode = mode;
         self.player_color = player_color;
@@ -165,7 +169,7 @@ impl Game {
     }
 
     pub fn mouse_handling(&mut self) {
-        self.hovering_over = square_at(mouse_position());
+        self.hovering_over = square_at(mouse_position(), self.is_board_flipped());
 
         self.poll_engine_search();
 
@@ -243,6 +247,7 @@ impl Game {
     }
 
     pub fn show(&self, board_texture: &Texture2D, piece_texture: &Texture2D) {
+        let board_flipped = self.is_board_flipped();
         draw_texture_ex(
             board_texture,
             BOARD_X,
@@ -262,10 +267,7 @@ impl Game {
 
         for rank_index in 0..8 {
             for file_index in 0..8 {
-                let square = Square::make_square(
-                    Rank::from_index(7 - rank_index),
-                    File::from_index(file_index),
-                );
+                let square = square_at_screen(file_index, rank_index, board_flipped);
                 let x = BOARD_GRID_X + file_index as f32 * BOARD_CELL_SIZE;
                 let y = BOARD_GRID_Y + rank_index as f32 * BOARD_CELL_SIZE;
                 let mut highlight = None;
@@ -333,8 +335,7 @@ impl Game {
                 .filter(|mv| mv.get_source() == selected)
             {
                 let square = chess_move.get_dest();
-                let file = square.get_file().to_index();
-                let rank = 7 - square.get_rank().to_index();
+                let (file, rank) = screen_position(square, board_flipped);
                 let x = BOARD_GRID_X + file as f32 * BOARD_CELL_SIZE + BOARD_CELL_SIZE / 2.0;
                 let y = BOARD_GRID_Y + rank as f32 * BOARD_CELL_SIZE + BOARD_CELL_SIZE / 2.0;
                 if self.board.piece_on(square).is_some() {
@@ -347,16 +348,30 @@ impl Game {
     }
 }
 
-fn square_at((mx, my): (f32, f32)) -> Option<Square> {
+fn square_at((mx, my): (f32, f32), flipped: bool) -> Option<Square> {
     let file = ((mx - BOARD_GRID_X) / BOARD_CELL_SIZE).floor() as i32;
     let row = ((my - BOARD_GRID_Y) / BOARD_CELL_SIZE).floor() as i32;
     if !(0..8).contains(&file) || !(0..8).contains(&row) {
         return None;
     }
-    Some(Square::make_square(
-        Rank::from_index((7 - row) as usize),
-        File::from_index(file as usize),
-    ))
+    Some(square_at_screen(file as usize, row as usize, flipped))
+}
+
+fn square_at_screen(file: usize, row: usize, flipped: bool) -> Square {
+    Square::make_square(
+        Rank::from_index(if flipped { row } else { 7 - row }),
+        File::from_index(if flipped { 7 - file } else { file }),
+    )
+}
+
+fn screen_position(square: Square, flipped: bool) -> (usize, usize) {
+    let file = square.get_file().to_index();
+    let rank = square.get_rank().to_index();
+    if flipped {
+        (7 - file, rank)
+    } else {
+        (file, 7 - rank)
+    }
 }
 
 fn move_notation(board: &Board, legal_moves: &[ChessMove], chess_move: ChessMove) -> String {
@@ -506,18 +521,42 @@ mod tests {
     fn board_clicks_map_to_the_asset_grid() {
         let half_cell = BOARD_CELL_SIZE / 2.0;
         assert_eq!(
-            square_at((BOARD_GRID_X + half_cell, BOARD_GRID_Y + half_cell)),
+            square_at((BOARD_GRID_X + half_cell, BOARD_GRID_Y + half_cell), false),
             Some(Square::A8)
         );
         assert_eq!(
-            square_at((
-                BOARD_GRID_X + BOARD_CELL_SIZE * 7.5,
-                BOARD_GRID_Y + BOARD_CELL_SIZE * 7.5,
-            )),
+            square_at(
+                (
+                    BOARD_GRID_X + BOARD_CELL_SIZE * 7.5,
+                    BOARD_GRID_Y + BOARD_CELL_SIZE * 7.5,
+                ),
+                false
+            ),
             Some(Square::H1)
         );
-        assert_eq!(square_at((BOARD_X, BOARD_Y)), None);
+        assert_eq!(square_at((BOARD_X, BOARD_Y), false), None);
         assert!((BOARD_Y + BOARD_IMAGE_HEIGHT / 2.0 - WINDOW_HEIGHT as f32 / 2.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn black_player_sees_black_pieces_at_the_bottom() {
+        let half_cell = BOARD_CELL_SIZE / 2.0;
+        assert_eq!(
+            square_at((BOARD_GRID_X + half_cell, BOARD_GRID_Y + half_cell), true),
+            Some(Square::H1)
+        );
+        assert_eq!(
+            square_at(
+                (
+                    BOARD_GRID_X + BOARD_CELL_SIZE * 7.5,
+                    BOARD_GRID_Y + BOARD_CELL_SIZE * 7.5,
+                ),
+                true
+            ),
+            Some(Square::A8)
+        );
+        assert_eq!(screen_position(Square::E1, true), (3, 0));
+        assert_eq!(screen_position(Square::E8, true), (3, 7));
     }
 
     #[test]
