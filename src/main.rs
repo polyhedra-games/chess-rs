@@ -5,11 +5,18 @@ mod structures;
 
 use constants::*;
 use helpers::window_conf;
-use structures::{Game, UI};
+use structures::{Game, UI, parse_engine_command};
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    let mut game = Game::new();
+    let engine_command = match parse_engine_command(std::env::args().skip(1)) {
+        Ok(command) => command,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2);
+        }
+    };
+    let mut game = Game::new(engine_command);
     let mut ui = UI::new();
     set_default_filter_mode(FilterMode::Nearest);
     let mut ui_font = load_ttf_font_from_bytes(include_bytes!("../assets/JBMono.ttf"))

@@ -3,7 +3,7 @@ mod engine;
 mod game_impl;
 mod ui_impl;
 
-pub use engine::{Difficulty, Engine};
+pub use engine::{Difficulty, Engine, parse_engine_command};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {

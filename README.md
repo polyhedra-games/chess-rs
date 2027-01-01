@@ -19,6 +19,12 @@ A chess game written in Rust with Macroquad, using the chess crate for game rule
 cargo run
 ```
 
+Use any UCI-compatible engine by passing its executable and arguments:
+
+```sh
+cargo run -- --engine-command="~/.local/bin/maia3-uci --model maia3-5m --no-use-amp"
+```
+
 ## Images
 
 ### Menu

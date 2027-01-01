@@ -5,12 +5,12 @@ use chess::{Board, BoardStatus, ChessMove, Color, File, MoveGen, Piece, Rank, Sq
 use macroquad::prelude::*;
 
 impl Game {
-    pub fn new() -> Self {
+    pub fn new(engine_command: Option<Vec<String>>) -> Self {
         let mut game = Self {
             board: Board::default(),
             mode: GameMode::Pvp,
             player_color: Color::White,
-            engine: Engine::new(Difficulty::Hard),
+            engine: Engine::new(Difficulty::Hard, engine_command),
             legal_moves: Vec::new(),
             selected: None,
             hovering_over: None,
@@ -468,7 +468,7 @@ mod tests {
 
     #[test]
     fn pleco_finds_a_legal_reply_and_undo_restores_the_human_turn() {
-        let mut game = Game::new();
+        let mut game = Game::new(None);
         game.start_new_game(GameMode::Pve, Color::White, Difficulty::Max);
         game.select(Square::E2);
         game.play_to(Square::E4);
@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn pve_settings_choose_the_engine_color_and_search_level() {
-        let mut game = Game::new();
+        let mut game = Game::new(None);
         game.start_new_game(GameMode::Pve, Color::Black, Difficulty::Hard);
 
         assert!(game.is_engine_turn());
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn legal_move_and_undo_restore_the_position() {
-        let mut game = Game::new();
+        let mut game = Game::new(None);
 
         game.select(Square::E2);
         game.play_to(Square::E4);
@@ -541,7 +541,7 @@ mod tests {
 
     #[test]
     fn move_history_uses_san_and_tracks_undo_and_reset() {
-        let mut game = Game::new();
+        let mut game = Game::new(None);
         for (from, to) in [
             (Square::E2, Square::E4),
             (Square::E7, Square::E5),
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn move_history_marks_captures_castling_and_mate() {
-        let mut game = Game::new();
+        let mut game = Game::new(None);
         for (from, to) in [
             (Square::E2, Square::E4),
             (Square::D7, Square::D5),
